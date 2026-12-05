@@ -10,8 +10,8 @@ android {
         applicationId = "dev.nativebacknav"
         minSdk = 37
         targetSdk = 37
-        versionCode = 21
-        versionName = "0.1.20"
+        versionCode = 22
+        versionName = "0.1.21"
     }
     buildFeatures { compose = true }
     compileOptions {

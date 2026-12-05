@@ -45,8 +45,10 @@
 .\gradlew.bat :app:assembleRelease :app:lintRelease
 ```
 
-## 许可证
+## 致谢与许可证
+
+设置界面使用 [Miuix](https://github.com/compose-miuix-ui/miuix) 构建，感谢项目贡献者。
 
 项目源码采用 [Apache-2.0](LICENSE)。依赖许可与署名见 [第三方声明](app/src/main/resources/META-INF/THIRD_PARTY_NOTICES.md)。
 
-项目已停止主动维护，欢迎 Fork 后继续适配其他设备。
+欢迎适配其他设备。
