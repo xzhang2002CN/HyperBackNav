@@ -2,10 +2,13 @@ package dev.nativebacknav
 
 import android.app.Application
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -16,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,11 +33,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -55,6 +61,8 @@ import top.yukonga.miuix.kmp.theme.lightColorScheme
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
+private const val PROJECT_REPOSITORY = "xzhang2002CN/MiuiNativeBackNav"
+
 class NavigationSettingsApplication : Application() {
     override fun onCreate() {
         super.onCreate()
@@ -64,8 +72,10 @@ class NavigationSettingsApplication : Application() {
 
 class SettingsActivity : ComponentActivity() {
     private var runtime by mutableStateOf(Bundle.EMPTY)
-    private var rootState by mutableStateOf("点击向 Root 管理器申请权限")
+    private var rootState by mutableIntStateOf(R.string.root_permission_prompt)
     private var rootBusy by mutableStateOf(false)
+    private val launcherEntry by lazy { ComponentName(this, "$packageName.LauncherActivity") }
+    private var launcherIconHidden by mutableStateOf(false)
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) { refreshRuntime() }
     }
@@ -90,6 +100,9 @@ class SettingsActivity : ComponentActivity() {
             MiuixTheme(colors = if (dark) darkColorScheme() else lightColorScheme()) {
                 SettingsPage(
                     runtime, rootState, rootBusy, ::performRootAction,
+                    launcherIconHidden = launcherIconHidden,
+                    onHideLauncherIcon = ::changeLauncherIconVisibility,
+                    onOpenProject = ::openProject,
                     onChange = { key, checked ->
                         if (!FrameworkConnection.write(key, checked)) {
                             showSaveFailure()
@@ -119,12 +132,41 @@ class SettingsActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshLauncherIcon()
+    }
+
     private fun refreshRuntime() {
         runtime = runCatching { RuntimeStatus.read(this) }.getOrDefault(Bundle.EMPTY)
     }
 
     private fun showSaveFailure() {
-        Toast.makeText(this, "保存失败，请检查 LSPosed 连接", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, R.string.save_failed, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun refreshLauncherIcon() {
+        launcherIconHidden = packageManager.getComponentEnabledSetting(launcherEntry) ==
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+    }
+
+    private fun changeLauncherIconVisibility(hidden: Boolean) {
+        val state = if (hidden) PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        runCatching {
+            packageManager.setComponentEnabledSetting(launcherEntry, state, PackageManager.DONT_KILL_APP)
+            refreshLauncherIcon()
+        }.onFailure {
+            Toast.makeText(this, R.string.launcher_icon_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openProject() {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/$PROJECT_REPOSITORY")))
+        }.onFailure {
+            Toast.makeText(this, R.string.open_project_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun openNavigationSettings() {
@@ -142,7 +184,7 @@ class SettingsActivity : ComponentActivity() {
     private fun performRootAction(action: RootAction) {
         if (rootBusy) return
         rootBusy = true
-        rootState = "等待 Root 授权或命令完成"
+        rootState = R.string.root_waiting
         thread(name = "NativeBackNav-root", isDaemon = true) {
             val success = runCatching {
                 val process = ProcessBuilder("su", "-c", action.command).redirectErrorStream(true).start()
@@ -157,7 +199,7 @@ class SettingsActivity : ComponentActivity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 rootBusy = false
-                rootState = if (success) "Root 已授权" else "操作未完成，请检查 Root 管理器"
+                rootState = if (success) R.string.root_granted else R.string.root_failed
                 val message = if (success) action.success else rootState
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }
@@ -165,19 +207,28 @@ class SettingsActivity : ComponentActivity() {
     }
 }
 
-private enum class RootAction(val title: String, val command: String, val success: String, val confirmation: String) {
-    Authorize("授权 Root", "id -u", "Root 已授权", ""),
-    SystemUi("重启系统界面", "pidof com.android.systemui | xargs kill -TERM",
-        "已请求重启系统界面", "状态栏和导航栏会短暂消失，随后由系统重新加载。"),
-    Device("重启手机", "/system/bin/reboot", "已请求重启手机", "手机将立即重启，请先保存正在进行的操作。"),
+private enum class RootAction(
+    @StringRes val title: Int,
+    val command: String,
+    @StringRes val success: Int,
+    @StringRes val confirmation: Int = 0,
+) {
+    Authorize(R.string.root_authorize, "id -u", R.string.root_granted),
+    SystemUi(R.string.systemui_restart, "pidof com.android.systemui | xargs kill -TERM",
+        R.string.systemui_restart_requested, R.string.systemui_restart_confirmation),
+    Device(R.string.device_restart, "/system/bin/reboot",
+        R.string.device_restart_requested, R.string.device_restart_confirmation),
 }
 
 @Composable
 private fun SettingsPage(
     runtime: Bundle,
-    rootState: String,
+    @StringRes rootState: Int,
     rootBusy: Boolean,
     onRootAction: (RootAction) -> Unit,
+    launcherIconHidden: Boolean,
+    onHideLauncherIcon: (Boolean) -> Unit,
+    onOpenProject: () -> Unit,
     onChange: (String, Boolean) -> Unit,
     onIconStyleChange: (Int) -> Unit,
     onReadGeometry: () -> Unit,
@@ -185,6 +236,7 @@ private fun SettingsPage(
 ) {
     var pendingRestart by remember { mutableStateOf<RootAction?>(null) }
     var reviewingCalibration by rememberSaveable { mutableStateOf(false) }
+    var finishingCalibration by rememberSaveable { mutableStateOf(false) }
     val supported = NavigationConfig.isCandidateRom()
     val verified = NavigationConfig.isVerifiedRom()
     val config = FrameworkConnection.values
@@ -196,24 +248,30 @@ private fun SettingsPage(
     val calibration = RuntimeStatus.calibration(runtime)
     // Existing users must still be able to disable an already enabled module after upgrading.
     val canOpenFeatures = calibration != null || enabled || active
-    val showCalibration = supported && (reviewingCalibration || !canOpenFeatures)
+    val showCalibration = supported && (reviewingCalibration || finishingCalibration || !canOpenFeatures)
+    val closeCalibration = {
+        reviewingCalibration = false
+        finishingCalibration = false
+    }
     val compatible = verified || (calibration != null && inputReady
         && RuntimeStatus.relayAvailable(runtime) && RuntimeStatus.state(runtime) != "error")
-    val status = when {
-        !supported -> "需要小米设备、澎湃 OS 4 和 Android 17"
-        config == null -> "等待 LSPosed 连接"
-        RuntimeStatus.state(runtime) == "error" -> "导航接口检查未通过 · 使用系统导航"
-        RuntimeStatus.state(runtime) == "needs_calibration" -> "校准已失效 · 请关闭主开关并重新读取"
-        active && !enabled -> "三键仍在运行 · 待重启系统界面"
-        active && !inputReady -> "三键已生效 · 底部手势监听未就绪"
-        active && suppressed -> "三键与原生侧滑已启用 · 底部手势已关闭"
-        active -> "三键与原生侧滑已启用 · 底部手势已保留"
-        enabled -> "等待生效 · 请确认全面屏手势已开启并重启系统界面"
-        else -> "使用系统导航"
-    }
-    BackHandler(enabled = reviewingCalibration && canOpenFeatures) { reviewingCalibration = false }
+    val status = stringResource(when {
+        !supported -> R.string.status_unsupported
+        config == null -> R.string.status_waiting
+        RuntimeStatus.state(runtime) == "error" -> R.string.status_incompatible
+        RuntimeStatus.state(runtime) == "needs_calibration" -> R.string.status_needs_calibration
+        active && !enabled -> R.string.status_pending_disable
+        active && !inputReady -> R.string.status_input_waiting
+        active && suppressed -> R.string.status_bottom_disabled
+        active -> R.string.status_bottom_enabled
+        enabled -> R.string.status_pending_enable
+        else -> R.string.status_system_navigation
+    })
+    BackHandler(enabled = showCalibration && canOpenFeatures, onBack = closeCalibration)
     Scaffold(
-        topBar = { SmallTopAppBar(title = if (showCalibration) "读取原厂导航边界" else "原生侧滑与三键") },
+        topBar = {
+            SmallTopAppBar(title = stringResource(if (showCalibration) R.string.nav_calibration_title else R.string.app_name))
+        },
         containerColor = MiuixTheme.colorScheme.surface,
     ) { insets ->
         Column(
@@ -224,79 +282,103 @@ private fun SettingsPage(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Text(if (supported && !verified) "兼容性试用 · $status" else status,
-                    modifier = Modifier.padding(16.dp), fontSize = 15.sp)
-            }
             if (showCalibration) {
                 CalibrationCard(
                     runtime, verified, enabled || active, config != null,
+                    returningToFeatures = reviewingCalibration,
                     onRead = {
-                        reviewingCalibration = true
+                        if (!reviewingCalibration) finishingCalibration = true
                         onReadGeometry()
                     },
                     onOpenNavigation = onOpenNavigation,
-                    onContinue = if (canOpenFeatures) ({ reviewingCalibration = false }) else null,
+                    onContinue = closeCalibration.takeIf { canOpenFeatures },
                 )
             } else {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        if (supported && !verified) stringResource(R.string.status_trial, status) else status,
+                        modifier = Modifier.padding(16.dp),
+                        fontSize = 15.sp,
+                    )
+                }
                 if (supported) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         SuperArrow(
-                            title = "原厂导航边界",
-                            summary = if (calibration != null) "查看已读取的边界" else "读取后可按本机布局适配",
+                            title = stringResource(R.string.nav_calibration),
+                            summary = stringResource(if (calibration != null) R.string.nav_calibration_view
+                                else R.string.nav_calibration_description),
                             onClick = { reviewingCalibration = true },
                         )
                     }
                 }
                 Card(modifier = Modifier.fillMaxWidth()) {
                     SuperSwitch(
-                        title = "启用三键与侧滑并用",
-                        summary = "在全面屏手势模式下显示原生三键。修改后重启系统界面。",
+                        title = stringResource(R.string.feature_enable),
+                        summary = stringResource(R.string.feature_enable_description),
                         checked = enabled,
                         enabled = supported && config != null && (enabled || compatible),
                         onCheckedChange = { onChange(NavigationConfig.ENABLED, it) },
                     )
                     SuperSwitch(
-                        title = "保留底部手势",
-                        summary = "控制底边上滑和横滑。左右侧滑返回继续由系统处理。",
+                        title = stringResource(R.string.feature_keep_bottom),
+                        summary = stringResource(R.string.feature_keep_bottom_description),
                         checked = keepBottom,
                         enabled = supported && enabled && active && inputReady,
                         onCheckedChange = { onChange(NavigationConfig.BOTTOM_GESTURES, it) },
                     )
                     SuperDropdown(
-                        items = listOf("原生图标", "闲时变三点", "始终三点"),
+                        items = listOf(
+                            stringResource(R.string.feature_style_original),
+                            stringResource(R.string.feature_style_idle),
+                            stringResource(R.string.feature_style_always),
+                        ),
                         selectedIndex = config?.iconStyle ?: NavigationConfig.ORIGINAL_ICONS,
-                        title = "三键样式",
-                        summary = "闲时模式 15 秒后变成圆点，点按时恢复原图标。始终三点在按键可见时持续显示圆点。",
+                        title = stringResource(R.string.feature_icon_style),
+                        summary = stringResource(R.string.feature_icon_style_description),
                         enabled = supported && config != null,
                         onSelectedIndexChange = onIconStyleChange,
                     )
                 }
-            }
-            Card(modifier = Modifier.fillMaxWidth()) {
-                SuperArrow(
-                    title = RootAction.Authorize.title, summary = rootState,
-                    enabled = !rootBusy, onClick = { onRootAction(RootAction.Authorize) },
-                )
-                SuperArrow(
-                    title = RootAction.SystemUi.title, summary = "应用主开关设置",
-                    enabled = !rootBusy, onClick = { pendingRestart = RootAction.SystemUi },
-                )
-                SuperArrow(
-                    title = RootAction.Device.title, summary = "重新加载 LSPosed 作用域",
-                    enabled = !rootBusy, onClick = { pendingRestart = RootAction.Device },
-                )
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    SuperArrow(
+                        title = stringResource(RootAction.Authorize.title), summary = stringResource(rootState),
+                        enabled = !rootBusy, onClick = { onRootAction(RootAction.Authorize) },
+                    )
+                    SuperArrow(
+                        title = stringResource(RootAction.SystemUi.title),
+                        summary = stringResource(R.string.systemui_restart_description),
+                        enabled = !rootBusy, onClick = { pendingRestart = RootAction.SystemUi },
+                    )
+                    SuperArrow(
+                        title = stringResource(RootAction.Device.title),
+                        summary = stringResource(R.string.device_restart_description),
+                        enabled = !rootBusy, onClick = { pendingRestart = RootAction.Device },
+                    )
+                }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    SuperSwitch(
+                        title = stringResource(R.string.launcher_icon_hide),
+                        summary = stringResource(R.string.launcher_icon_description),
+                        checked = launcherIconHidden,
+                        onCheckedChange = onHideLauncherIcon,
+                    )
+                    SuperArrow(
+                        title = stringResource(R.string.project_homepage),
+                        summary = PROJECT_REPOSITORY,
+                        onClick = onOpenProject,
+                    )
+                }
             }
         }
         pendingRestart?.let { action ->
             WindowDialog(
-                show = true, title = action.title, summary = action.confirmation,
+                show = true, title = stringResource(action.title), summary = stringResource(action.confirmation),
                 onDismissRequest = { pendingRestart = null },
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton("取消", { pendingRestart = null }, Modifier.weight(1f))
+                    TextButton(stringResource(R.string.action_cancel), { pendingRestart = null }, Modifier.weight(1f))
                     TextButton(
-                        "重启", {
+                        stringResource(R.string.action_restart), {
                             pendingRestart = null
                             onRootAction(action)
                         }, Modifier.weight(1f), colors = ButtonDefaults.textButtonColorsPrimary(),

@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Card
@@ -28,6 +29,7 @@ internal fun CalibrationCard(
     verified: Boolean,
     usingHybrid: Boolean,
     connected: Boolean,
+    returningToFeatures: Boolean,
     onRead: () -> Unit,
     onOpenNavigation: () -> Unit,
     onContinue: (() -> Unit)?,
@@ -38,29 +40,34 @@ internal fun CalibrationCard(
     val profile = RuntimeStatus.calibration(runtime)
     val state = RuntimeStatus.state(runtime)
     val usable = RuntimeStatus.inputReady(runtime) && RuntimeStatus.relayAvailable(runtime)
-    val message = when {
-        state == "error" -> "此 ROM 的 SystemUI 接口检查未通过"
-        profile != null && (usable || verified) -> "已读取四个方向的导航边界"
-        profile != null -> "已读取导航边界，等待底部手势监听和三键点按转发通过检查"
-        classic != null && gesture != null -> "两种导航的布局不兼容，继续使用系统导航"
-        state == "geometry_error" -> "未能读取原厂窗口和留白，请切换系统导航方式后重试"
-        usingHybrid -> "关闭主开关并重启系统界面后，可重新读取原厂尺寸"
-        !connected -> "在 LSPosed 启用模块并选择系统界面、系统框架，然后重启手机"
-        classic != null -> "第 2 步　在系统导航方式中切换到全面屏手势，再返回这里"
-        measuring -> "第 1 步　在系统导航方式中切换到经典导航，再返回这里"
-        else -> "依次切换经典导航和全面屏手势，读取本机尺寸后进入功能设置"
-    }
+    val message = stringResource(when {
+        state == "error" -> R.string.calibration_unsupported
+        profile != null && (usable || verified) -> R.string.calibration_read
+        profile != null -> R.string.calibration_waiting_input
+        classic != null && gesture != null -> R.string.calibration_layout_mismatch
+        state == "geometry_error" -> R.string.calibration_read_failed
+        usingHybrid -> R.string.calibration_disable_first
+        !connected -> R.string.calibration_waiting_scopes
+        classic != null -> R.string.calibration_step_gesture
+        measuring -> R.string.calibration_step_buttons
+        else -> R.string.calibration_intro
+    })
     Card(modifier = Modifier.fillMaxWidth()) {
         Text(message, modifier = Modifier.padding(16.dp), fontSize = 15.sp)
         if (profile != null) GeometryPreview(profile)
         if (onContinue != null) {
-            SuperArrow(title = if (profile != null) "进入功能设置" else "返回功能设置", onClick = onContinue)
+            SuperArrow(
+                title = stringResource(if (returningToFeatures) R.string.calibration_return
+                    else R.string.calibration_continue),
+                onClick = onContinue,
+            )
         }
         if (measuring && profile == null && connected && !usingHybrid && state != "error") {
-            SuperArrow(title = "打开系统导航设置", onClick = onOpenNavigation)
+            SuperArrow(title = stringResource(R.string.calibration_open_navigation), onClick = onOpenNavigation)
         }
         SuperArrow(
-            title = if (measuring || profile != null) "重新读取" else "开始读取",
+            title = stringResource(if (measuring || profile != null) R.string.calibration_restart
+                else R.string.calibration_start),
             enabled = connected && !usingHybrid && state != "error",
             onClick = onRead,
         )
@@ -104,8 +111,9 @@ private fun GeometryPreview(profile: NavigationCalibration) {
                     band(gestureDp, gestureColor)
                     drawRect(outline, start, phone, style = Stroke(width = 1.dp.toPx()))
                 }
-                Text(if (rotation == 0) "竖屏" else "横屏", fontSize = 14.sp)
-                Text("三键 $frameDp dp · 留白 $insetDp dp\n手势带 $gestureDp dp", fontSize = 12.sp)
+                Text(stringResource(if (rotation == 0) R.string.calibration_portrait
+                    else R.string.calibration_landscape), fontSize = 14.sp)
+                Text(stringResource(R.string.calibration_geometry, frameDp, insetDp, gestureDp), fontSize = 12.sp)
             }
         }
     }
