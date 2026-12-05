@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">原生侧滑与三键</string>
+    <string name="app_description">在小米 15 上同时使用原生侧滑返回和经典导航键</string>
+</resources>

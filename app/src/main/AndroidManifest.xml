@@ -1,0 +1,32 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:name=".NavigationSettingsApplication"
+        android:allowBackup="false"
+        android:theme="@style/NavigationSettingsTheme"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:description="@string/app_description">
+        <activity android:name=".SettingsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="io.github.libxposed.api.category.MODULE_SETTINGS" />
+            </intent-filter>
+        </activity>
+        <provider
+            android:name=".RuntimeStatus"
+            android:authorities="dev.nativebacknav.runtime"
+            android:directBootAware="true"
+            android:process=":status"
+            android:exported="true" />
+        <provider
+            android:name="io.github.libxposed.service.XposedProvider"
+            android:authorities="dev.nativebacknav.XposedService"
+            android:directBootAware="true"
+            android:exported="true" />
+    </application>
+</manifest>
