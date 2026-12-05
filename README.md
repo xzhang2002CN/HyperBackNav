@@ -14,7 +14,7 @@
 ## 截图
 
 <p align="center">
-  <img src="docs/screenshots/settings.jpg" alt="功能设置：三键与侧滑、底部手势、三键样式及 GitHub 项目主页" width="244">
+  <img src="docs/screenshots/settings.jpg" alt="功能设置：三键和原生侧滑已启用，底部手势已保留，项目主页为 HyperBackNav" width="244">
   <img src="docs/screenshots/button-styles.jpg" alt="三键样式：原生图标、闲时变三点和始终三点" width="244">
   <img src="docs/screenshots/calibration.jpg" alt="导航校准：竖屏和横屏原厂导航边界" width="244">
 </p>
