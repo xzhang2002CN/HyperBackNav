@@ -2,7 +2,7 @@
 
 在澎湃 OS 4 的「全面屏手势」模式下，同时使用系统自带的返回、主页、最近任务三键，以及小米原生左右侧滑返回。
 
-[下载 APK](https://github.com/xzhang2002CN/MiuiNativeBackNav/releases/latest)
+[下载 APK](https://github.com/xzhang2002CN/HyperBackNav/releases/latest)
 
 ## 功能
 

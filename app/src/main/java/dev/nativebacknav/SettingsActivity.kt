@@ -61,7 +61,7 @@ import top.yukonga.miuix.kmp.theme.lightColorScheme
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-private const val PROJECT_REPOSITORY = "xzhang2002CN/MiuiNativeBackNav"
+private const val PROJECT_REPOSITORY = "xzhang2002CN/HyperBackNav"
 
 class NavigationSettingsApplication : Application() {
     override fun onCreate() {
